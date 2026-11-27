@@ -1,10 +1,7 @@
 import os
 import sys
 import argparse
-
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-# Import config PRZED open_clip, żeby ustawić HF_HOME na E:/huggingface_cache
 from src.config import (
     IS_COLAB, REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR,
     PROBE_LABELS, ZS_NAME,
@@ -24,7 +21,6 @@ from tqdm import tqdm
 
 from src.dataset import DatasetLoad
 
-# Wyłącznie 7 wskazanych klas (nazwy kluczy zgodne z PROBE_LABELS w src/config.py)
 TARGET_CLASSES = [
     "cardiomegaly",
     "atelectasis",
