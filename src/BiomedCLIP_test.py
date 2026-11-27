@@ -1,80 +1,137 @@
+import os
+import sys
+import argparse
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+# Import config PRZED open_clip, żeby ustawić HF_HOME na E:/huggingface_cache
+from src.config import (
+    IS_COLAB, REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR,
+    PROBE_LABELS, ZS_NAME,
+)
+try:
+    from TOKEN import HF_TOKEN
+    os.environ["HF_TOKEN"] = HF_TOKEN
+except ImportError:
+    pass
+
 import torch
 import numpy as np
 import open_clip
-import re
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader
 from sklearn.metrics import roc_auc_score
 from tqdm import tqdm
-from dataset import DatasetLoad
 
-PATHOLOGIES = ['atelectasis', 'cardiomegaly', 'consolidation', 'opacity',
-                      'edema', 'pleural effusion', 'granuloma']
-REPORTS_CSV = "E:/Praca_inzynierska/data/indiana_reports.csv"
-PROJECTIONS_CSV = "E:/Praca_inzynierska/data/indiana_projections.csv"
-IMAGES_DIR = "E:/Praca_inzynierska/data/images/images_normalized"
+from src.dataset import DatasetLoad
+
+# Wyłącznie 7 wskazanych klas (nazwy kluczy zgodne z PROBE_LABELS w src/config.py)
+TARGET_CLASSES = [
+    "cardiomegaly",
+    "atelectasis",
+    "opacity",
+    "consolidation",
+    "edema",
+    "effusion",
+    "granuloma",
+]
+
+DISPLAY_NAME = {
+    "effusion": "Pleural effusion",
+}
+
+POS_TEMPLATES = [
+    "chest x-ray showing {}",
+    "frontal chest radiograph with {}",
+    "x-ray image demonstrating {}",
+]
+
+NEG_TEMPLATES = [
+    "normal chest x-ray",
+    "frontal chest radiograph without abnormality",
+    "x-ray image of healthy lungs",
+]
+
+MODEL_HUB = 'hf-hub:microsoft/BiomedCLIP-PubMedBERT_256-vit_base_patch16_224'
 
 
-class ZeroSHot(Dataset):
-    def __init__(self, base_dataset):
-        self.base_dataset = base_dataset
-
-    def __len__(self):
-        return len(self.base_dataset)
-
-    def __getitem__(self, idx):
-        img_tensor, _ = self.base_dataset[idx]
-        row = self.base_dataset.file.iloc[idx]
-        combined_text = str(row.get('MeSH', '')).lower() + " " + str(row.get('findings', '')).lower()
-        label = np.zeros(len(PATHOLOGIES), dtype=int)
-        for i, pathology in enumerate(PATHOLOGIES):
-            if pathology in combined_text:
-                # szuaknie negacjiw raportach
-                if not re.search(rf"(no|without|negative for|clear of|free of)[\s\w]{{0,30}}{pathology}",combined_text):
-                    label[i] = 1
-
-        return img_tensor, label
+@torch.no_grad()
+def encode_ensemble(model, tokenizer, texts, device):
+    tokens = tokenizer(texts, context_length=256).to(device)
+    feats = model.encode_text(tokens)
+    feats = feats / feats.norm(dim=-1, keepdim=True)
+    mean_feat = feats.mean(dim=0)
+    return mean_feat / mean_feat.norm(dim=-1, keepdim=True)
 
 
 def main():
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    model, _, _ = open_clip.create_model_and_transforms('hf-hub:microsoft/BiomedCLIP-PubMedBERT_256-vit_base_patch16_224')
-    model = model.to(device).eval()
-    tokenizer = open_clip.get_tokenizer('hf-hub:microsoft/BiomedCLIP-PubMedBERT_256-vit_base_patch16_224')
-    text_features_list = []
-    with torch.no_grad():
-        for path in PATHOLOGIES:
-            tokens = tokenizer(["normal chest x-ray", f"chest x-ray showing {path}"]).to(device)
-            feat = model.encode_text(tokens)
-            text_features_list.append(feat / feat.norm(dim=-1, keepdim=True))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--split", type=str, default="val", choices=["val", "test"])
+    ap.add_argument("--no_clahe", action="store_true")
+    args = ap.parse_args()
 
-    # zbiór validacyjny
-    dataset = DatasetLoad(REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR, split='val', is_training=False)
-    loader = DataLoader(ZeroSHot(dataset), batch_size=32, shuffle=False, num_workers=2)
+    target_indices = [PROBE_LABELS.index(c) for c in TARGET_CLASSES]
+
+    print(f"Dane CSV: {REPORTS_CSV} | Split: {args.split} | CLAHE: {not args.no_clahe}")
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+    model, _, _ = open_clip.create_model_and_transforms(MODEL_HUB)
+    model = model.to(device).eval()
+    tokenizer = open_clip.get_tokenizer(MODEL_HUB)
+
+    neg_feat = encode_ensemble(model, tokenizer, NEG_TEMPLATES, device)
+    pos_feats = torch.stack([
+        encode_ensemble(
+            model,
+            tokenizer,
+            [t.format(ZS_NAME.get(label, label)) for t in POS_TEMPLATES],
+            device,
+        )
+        for label in TARGET_CLASSES
+    ])
+
+    dataset = DatasetLoad(
+        REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR,
+        split=args.split, is_training=False, balance=False,
+        use_clahe=not args.no_clahe, return_meta=True,
+    )
+    workers = 2 if IS_COLAB else 0
+    loader = DataLoader(dataset, batch_size=32, shuffle=False, num_workers=workers)
 
     y_true, y_scores = [], []
-
     with torch.no_grad():
-        for images, labels in tqdm(loader, desc="Testowanie"):
-            images = images.to(device)
-            img_features = model.encode_image(images)
-            img_features = img_features / img_features.norm(dim=-1, keepdim=True)
-            batch_scores = []
-            for i in range(len(PATHOLOGIES)):
-                sim = (100.0 * img_features @ text_features_list[i].T).softmax(dim=-1)
-                batch_scores.append(sim[:, 1].cpu().numpy())
+        for images, _, labels, _ in tqdm(loader, desc="E1 Zero-Shot (7 klas)"):
+            img_feats = model.encode_image(images.to(device))
+            img_feats = img_feats / img_feats.norm(dim=-1, keepdim=True)
 
-            y_scores.append(np.stack(batch_scores, axis=1))
-            y_true.append(labels.numpy())
+            pos_sim = img_feats @ pos_feats.T
+            neg_sim = (img_feats @ neg_feat).unsqueeze(1).expand_as(pos_sim)
+            logits = 100.0 * torch.stack([neg_sim, pos_sim], dim=-1)
+            probs = logits.softmax(dim=-1)[..., 1]
+
+            y_scores.append(probs.cpu().numpy())
+            y_true.append(labels[:, target_indices].numpy())
 
     y_true = np.vstack(y_true)
     y_scores = np.vstack(y_scores)
 
-    print("-" * 50)
-    for i, pathology in enumerate(PATHOLOGIES):
-        cases = int(np.sum(y_true[:, i]))
-        auc = roc_auc_score(y_true[:, i], y_scores[:, i]) if cases > 0 else 0.0
-        print(f"{pathology.upper():<16} | ROC AUC: {auc:.4f} | Prawdziwe przypadki: {cases}")
-    print("-" * 50)
+    aucs = []
+    print("-" * 60)
+    print(f"{'PATOLOGIA':<18} | {'ROC AUC':>8} | {'PRZYPADKI':>9}")
+    print("-" * 60)
+    for i, label in enumerate(TARGET_CLASSES):
+        name = DISPLAY_NAME.get(label, label.capitalize())
+        cases = int(y_true[:, i].sum())
+        if 0 < cases < len(y_true):
+            auc = roc_auc_score(y_true[:, i], y_scores[:, i])
+            aucs.append(auc)
+            print(f"{name:<18} | {auc:>8.4f} | {cases:>9}")
+        else:
+            print(f"{name:<18} | {'N/A':>8} | {cases:>9}")
+    print("-" * 60)
+    if aucs:
+        print(f"{'MACRO ROC AUC':<18} | {np.mean(aucs):>8.4f} | (N={len(y_true)} zdjęć)")
+    print("-" * 60)
+
 
 if __name__ == "__main__":
     main()
