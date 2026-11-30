@@ -1,0 +1,43 @@
+{
+    "bleu": 0.0877,
+    "bleu_1": 0.2874,
+    "bleu_2": 0.1756,
+    "bleu_3": 0.1219,
+    "rouge1": 0.4219,
+    "rouge2": 0.1661,
+    "rougeL": 0.3059,
+    "f1chexbert_5_micro_f1": 0.136986301369863,
+    "f1chexbert_all_micro_f1": 0.48013245033112584,
+    "f1chexbert_5_macro_f1": 0.0790990990990991,
+    "f1chexbert_all_macro_f1": 0.10583580376412462,
+    "f1chexbert_5_weighted_f1": 0.13548633379141853,
+    "f1chexbert_all_weighted_f1": 0.36732472780108294,
+    "f1chexbert_label_scores_f1": {
+        "f1chexbert_5": {
+            "Cardiomegaly": 0.16216216216216217,
+            "Edema": 0.0,
+            "Consolidation": 0.0,
+            "Atelectasis": 0.1,
+            "Pleural Effusion": 0.13333333333333333
+        },
+        "f1chexbert_all": {
+            "Enlarged Cardiomediastinum": 0.06060606060606061,
+            "Cardiomegaly": 0.16216216216216217,
+            "Lung Opacity": 0.37735849056603776,
+            "Lung Lesion": 0.0,
+            "Edema": 0.0,
+            "Consolidation": 0.0,
+            "Pneumonia": 0.0,
+            "Atelectasis": 0.1,
+            "Pneumothorax": 0.0,
+            "Pleural Effusion": 0.13333333333333333,
+            "Pleural Other": 0.0,
+            "Fracture": 0.0,
+            "Support Devices": 0.0,
+            "No Finding": 0.6482412060301508
+        }
+    },
+    "bertscore_precision": 0.9002406001091003,
+    "bertscore_recall": 0.8812917470932007,
+    "bertscore_f1": 0.890372097492218
+}

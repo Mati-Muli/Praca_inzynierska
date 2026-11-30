@@ -4,8 +4,6 @@ import copy
 import argparse
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-# Import config PRZED open_clip, żeby poprawnie ustawić HF_HOME
 from src.config import (
     IS_COLAB, REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR,
     CKPT_DIR, PROBE_LABELS,
@@ -164,7 +162,7 @@ def save_chart(auc_c, auc_n, macro_c, macro_n, out_path):
     ax.bar(x + w / 2, vals_n, width=w, label="Bez CLAHE", color="#ed8936")
 
     ax.set_ylabel("ROC AUC")
-    ax.set_title("E2: Wpływ preprocessingu CLAHE — Linear Probing (zbiór val)")
+    ax.set_title("E2: Wpływ preprocessingu CLAHE — Linear Probing")
     ax.set_xticks(x)
     ax.set_xticklabels(labels, rotation=35, ha="right")
     ax.set_ylim(0.4, 1.02)

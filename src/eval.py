@@ -19,21 +19,23 @@ def chexbert_patch(X, axis=None):
         return np.count_nonzero(X, axis=axis)
     return _orig_count_nonzero(X, axis=axis)
 
-
 radeval.metrics._chexbert_base.count_nonzero = chexbert_patch
 from radeval import RadEval
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from TOKEN import HF_TOKEN
+from src.config import (
+    REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR,
+    MLP_PATH, LORA_PATH, HINT_PATH, PROBE_PATH, PROMPT,
+)
 from src.dataset import DatasetLoad
 from src.bridge import MedicalVLM
 
-REPORTS_CSV = "E:/Praca_inzynierska/data/indiana_reports.csv"
-PROJECTIONS_CSV = "E:/Praca_inzynierska/data/indiana_projections.csv"
-IMAGES_DIR = "E:/Praca_inzynierska/data/images/images_normalized"
 
-CKPT_DIR = "E:/Praca_inzynierska/checkpoints"
-MLP_PATH = os.path.join(CKPT_DIR, "wagi_mlp.pt")
-LORA_PATH = os.path.join(CKPT_DIR, "lora_adaptery")
+USE_PROBE = True
+USE_CLAHE = True
+USE_LORA = True
+
 OUTPUT_DIR = Path("E:/Praca_inzynierska/wyniki_test")
 
 MAX_SAMPLES = None
@@ -41,13 +43,18 @@ NUM_BEAMS = 1
 REPETITION_PENALTY = 1.0
 NO_REPEAT_NGRAM = 3
 MAX_NEW_TOKENS = 256
-FILENAME = f"beams{NUM_BEAMS}_rp{REPETITION_PENALTY}_nr{NO_REPEAT_NGRAM}_VLM"
 
-PROMPT_TEMPLATE = (
-    "<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n"
-    "You are an expert radiologist. Analyze this chest X-ray and give detailed report."
-    "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
-)
+clahe_suffix = "" if USE_CLAHE else "_noclahe"
+run_suffix = ("_probe" if USE_PROBE else "") + clahe_suffix
+stage_suffix = "" if USE_LORA else "_stage1"
+
+MLP_FILE = MLP_PATH.replace(".pt", f"{stage_suffix}{run_suffix}.pt")
+HINT_FILE = HINT_PATH.replace(".pt", f"{stage_suffix}{run_suffix}.pt")
+PROBE_FILE = PROBE_PATH.replace(".pt", f"{clahe_suffix}.pt")
+LORA_DIR = LORA_PATH + run_suffix
+
+TAG = f"{'probe' if USE_PROBE else 'base'}_{'clahe' if USE_CLAHE else 'noclahe'}_{'lora' if USE_LORA else 'stage1'}"
+FILENAME = f"beams{NUM_BEAMS}_rp{REPETITION_PENALTY}_nr{NO_REPEAT_NGRAM}_{TAG}"
 
 
 def compute_metrics(refs: list, hyps: list) -> dict:
@@ -71,13 +78,12 @@ def compute_metrics(refs: list, hyps: list) -> dict:
             print(f"Błąd podczas liczenia {name}: {err_msg}")
             all_results[f"{name}_error"] = err_msg
 
-    print(f"\nObliczanie: Semantyczne (BERTScore) ...")
+    print("\nObliczanie: Semantyczne (BERTScore) ...")
     try:
         P, R, F1 = score(hyps, refs, lang="en", verbose=True)
         all_results["bertscore_precision"] = P.mean().item()
         all_results["bertscore_recall"] = R.mean().item()
         all_results["bertscore_f1"] = F1.mean().item()
-
     except Exception as e:
         err_msg = f"{type(e).__name__}: {e}"
         print(f"Błąd podczas liczenia BERTScore: {err_msg}")
@@ -88,9 +94,9 @@ def compute_metrics(refs: list, hyps: list) -> dict:
 
 def save_pretty_metrics_report(metrics: dict, config_name: str, num_samples: int, out_path: Path):
     with open(out_path, "w", encoding="utf-8") as f:
-        f.write(f" RAPORT Z EWALUACJI MODELU".center(60) + "\n")
+        f.write(" RAPORT Z EWALUACJI MODELU".center(60) + "\n")
         f.write(f"Konfiguracja      : {config_name}\n")
-        f.write(f"Liczba zdjęć      : {num_samples}\n")
+        f.write(f"Liczba zdjęć      : {num_samples}\n\n")
 
         for key, value in metrics.items():
             if "error" in key:
@@ -113,10 +119,32 @@ def save_pretty_metrics_report(metrics: dict, config_name: str, num_samples: int
 
 def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    model = MedicalVLM(hf_token=HF_TOKEN, atten="eager")
+
+    print(f"\n{'=' * 55}")
+    print(f"EWALUACJA | TAG: {TAG}")
+    print(f"MLP   : {MLP_FILE}")
+    if USE_PROBE:
+        print(f"PROBE : {PROBE_FILE}")
+        print(f"HINT  : {HINT_FILE}")
+    if USE_LORA:
+        print(f"LORA  : {LORA_DIR}")
+    print(f"{'=' * 55}\n")
+
+    model = MedicalVLM(hf_token=HF_TOKEN, use_probe=USE_PROBE, probe_dropout=0.0)
     dev = model.llm.device
-    model.connector.load_state_dict(torch.load(MLP_PATH, map_location=dev, weights_only=True))
-    model.llm.load_adapter(LORA_PATH)
+
+    model.connector.load_state_dict(torch.load(MLP_FILE, map_location=dev, weights_only=True))
+    print("Załadowano wagi MLP.")
+
+    if USE_PROBE:
+        model.probe.load_state_dict(torch.load(PROBE_FILE, map_location=dev, weights_only=True))
+        model.hint.load_state_dict(torch.load(HINT_FILE, map_location=dev, weights_only=True))
+        print("Załadowano wagi LinearProbe i HintProjector.")
+
+    if USE_LORA:
+        model.llm.load_adapter(LORA_DIR)
+        print("Załadowano adaptery LoRA.")
+
     model.eval()
 
     terminators = [
@@ -134,27 +162,33 @@ def main():
     if NO_REPEAT_NGRAM > 0:
         gen_kwargs["no_repeat_ngram_size"] = NO_REPEAT_NGRAM
 
-    dataset = DatasetLoad(REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR, split='test', is_training=False)
+    dataset = DatasetLoad(
+        REPORTS_CSV, PROJECTIONS_CSV, IMAGES_DIR,
+        split='test', is_training=False,
+        use_clahe=USE_CLAHE, balance=False, return_meta=False,
+    )
     num_samples = len(dataset) if MAX_SAMPLES is None else min(MAX_SAMPLES, len(dataset))
 
     print(f"\nKonfiguracja generacji: {FILENAME}")
     print(f"{num_samples} próbek.")
+
+    text_inputs = model.tokenizer(PROMPT, add_special_tokens=False, return_tensors="pt")
+    input_ids = text_inputs["input_ids"].to(dev)
+    attention_mask = text_inputs["attention_mask"].to(dev)
 
     results = []
 
     for idx in tqdm(range(num_samples), desc="Generowanie raportów"):
         img_tensor, true_report = dataset[idx]
         img_tensor = img_tensor.unsqueeze(0).to(dev)
-
         row = dataset.file.iloc[idx]
-        text_inputs = model.tokenizer(PROMPT_TEMPLATE, add_special_tokens=False, return_tensors="pt")
 
         with torch.no_grad():
             output = model.generate(
                 images=img_tensor,
-                text_input_ids=text_inputs["input_ids"].to(dev),
-                attention_mask=text_inputs["attention_mask"].to(dev),
-                **gen_kwargs
+                text_input_ids=input_ids,
+                attention_mask=attention_mask,
+                **gen_kwargs,
             )
 
         generated = model.tokenizer.decode(output[0], skip_special_tokens=True).strip()
@@ -164,7 +198,7 @@ def main():
             "Plik obrazu": row['filename'],
             "MeSH": row.get('MeSH', "Brak danych"),
             "Prawdziwy Raport": true_report,
-            "Wygenerowany Raport": generated
+            "Wygenerowany Raport": generated,
         })
 
     csv_path = OUTPUT_DIR / f"wyniki_{num_samples}_probek_{FILENAME}.csv"
@@ -187,7 +221,7 @@ def main():
     txt_path = OUTPUT_DIR / f"podsumowanie_{FILENAME}.txt"
     save_pretty_metrics_report(metrics_results, FILENAME, num_samples, txt_path)
 
-    print(f"\nZakończono")
+    print("\nZakończono.")
 
 
 if __name__ == "__main__":

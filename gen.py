@@ -40,7 +40,7 @@ def main():
     ]
 
     results = []
-    num_samples = min(40, len(dataset))
+    num_samples = min(50, len(dataset))
     print(f"\nGenerowanie {num_samples} raportów...")
 
     for idx in tqdm(range(num_samples)):
