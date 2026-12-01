@@ -1,0 +1,88 @@
+{
+    "bazowy": {
+        "bleu": 0.0349,
+        "bleu_1": 0.1815,
+        "bleu_2": 0.101,
+        "bleu_3": 0.0604,
+        "rouge1": 0.3222,
+        "rouge2": 0.1197,
+        "rougeL": 0.237,
+        "f1chexbert_5_micro_f1": 0.32857142857142857,
+        "f1chexbert_all_micro_f1": 0.41333333333333333,
+        "f1chexbert_5_macro_f1": 0.15372549019607842,
+        "f1chexbert_all_macro_f1": 0.12732825571700251,
+        "f1chexbert_5_weighted_f1": 0.30402126952475905,
+        "f1chexbert_all_weighted_f1": 0.36397312242054236,
+        "f1chexbert_label_scores_f1": {
+            "f1chexbert_5": {
+                "Cardiomegaly": 0.4,
+                "Edema": 0.0,
+                "Consolidation": 0.0,
+                "Atelectasis": 0.23529411764705882,
+                "Pleural Effusion": 0.13333333333333333
+            },
+            "f1chexbert_all": {
+                "Enlarged Cardiomediastinum": 0.0,
+                "Cardiomegaly": 0.4,
+                "Lung Opacity": 0.3076923076923077,
+                "Lung Lesion": 0.11764705882352941,
+                "Edema": 0.0,
+                "Consolidation": 0.0,
+                "Pneumonia": 0.0,
+                "Atelectasis": 0.23529411764705882,
+                "Pneumothorax": 0.0,
+                "Pleural Effusion": 0.13333333333333333,
+                "Pleural Other": 0.0,
+                "Fracture": 0.0,
+                "Support Devices": 0.0,
+                "No Finding": 0.5886287625418061
+            }
+        },
+        "bertscore_precision": 0.8881243467330933,
+        "bertscore_recall": 0.8713504076004028,
+        "bertscore_f1": 0.8793535232543945
+    },
+    "jawne_predykcje": {
+        "bleu": 0.0265,
+        "bleu_1": 0.1605,
+        "bleu_2": 0.0837,
+        "bleu_3": 0.0477,
+        "rouge1": 0.2916,
+        "rouge2": 0.1002,
+        "rougeL": 0.2163,
+        "f1chexbert_5_micro_f1": 0.23770491803278687,
+        "f1chexbert_all_micro_f1": 0.30428769017980634,
+        "f1chexbert_5_macro_f1": 0.12582375478927205,
+        "f1chexbert_all_macro_f1": 0.11164303847724832,
+        "f1chexbert_5_weighted_f1": 0.2538216767322553,
+        "f1chexbert_all_weighted_f1": 0.3160067920893802,
+        "f1chexbert_label_scores_f1": {
+            "f1chexbert_5": {
+                "Cardiomegaly": 0.3333333333333333,
+                "Edema": 0.0,
+                "Consolidation": 0.0,
+                "Atelectasis": 0.20689655172413793,
+                "Pleural Effusion": 0.08888888888888889
+            },
+            "f1chexbert_all": {
+                "Enlarged Cardiomediastinum": 0.0,
+                "Cardiomegaly": 0.3333333333333333,
+                "Lung Opacity": 0.3106796116504854,
+                "Lung Lesion": 0.12121212121212122,
+                "Edema": 0.0,
+                "Consolidation": 0.0,
+                "Pneumonia": 0.0,
+                "Atelectasis": 0.20689655172413793,
+                "Pneumothorax": 0.0,
+                "Pleural Effusion": 0.08888888888888889,
+                "Pleural Other": 0.0,
+                "Fracture": 0.0,
+                "Support Devices": 0.0,
+                "No Finding": 0.50199203187251
+            }
+        },
+        "bertscore_precision": 0.8839048147201538,
+        "bertscore_recall": 0.8673074841499329,
+        "bertscore_f1": 0.8752185702323914
+    }
+}
